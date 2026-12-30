@@ -68,7 +68,7 @@ Parse a JSON-RPC message string into the appropriate typed message object.
 """
 function parse_message(json::String)::MCPMessage
     raw = try
-        JSON3.read(json)
+        read_json(json)
     catch e
         return JSONRPCError(
             id = nothing,
@@ -91,7 +91,7 @@ function parse_message(json::String)::MCPMessage
     end
     
     # Ensure we have an object, not array
-    if !(raw isa JSON3.Object)
+    if !(raw isa JSONObject)
         return JSONRPCError(
             id = nothing,
             error = ErrorInfo(
@@ -102,9 +102,9 @@ function parse_message(json::String)::MCPMessage
     end
     
     # Validate basic JSON-RPC structure
-    if !haskey(raw, :jsonrpc) || raw.jsonrpc != "2.0"
+    if !haskey(raw, "jsonrpc") || raw["jsonrpc"] != "2.0"
         return JSONRPCError(
-            id = get(raw, :id, nothing),
+            id = get(raw, "id", nothing),
             error = ErrorInfo(
                 code = ErrorCodes.INVALID_REQUEST,
                 message = "Invalid JSON-RPC: missing or invalid jsonrpc version"
@@ -114,20 +114,20 @@ function parse_message(json::String)::MCPMessage
     
     # Parse based on message type
     try
-        if haskey(raw, :method)
+        if haskey(raw, "method")
             # Request or notification
-            if haskey(raw, :id)
+            if haskey(raw, "id")
                 parse_request(raw)
             else
                 parse_notification(raw)
             end
-        elseif haskey(raw, :result)
+        elseif haskey(raw, "result")
             parse_success_response(raw)
-        elseif haskey(raw, :error)
+        elseif haskey(raw, "error")
             parse_error_response(raw)
         else
             JSONRPCError(
-                id = get(raw, :id, nothing),
+                id = get(raw, "id", nothing),
                 error = ErrorInfo(
                     code = ErrorCodes.INVALID_REQUEST,
                     message = "Invalid JSON-RPC message structure"
@@ -136,7 +136,7 @@ function parse_message(json::String)::MCPMessage
         end
     catch e
         JSONRPCError(
-            id = get(raw, :id, nothing),
+            id = get(raw, "id", nothing),
             error = ErrorInfo(
                 code = ErrorCodes.INTERNAL_ERROR,
                 message = "Error parsing message: $(e)"
@@ -146,18 +146,18 @@ function parse_message(json::String)::MCPMessage
 end
 
 """
-    parse_request(raw::JSON3.Object) -> Request
+    parse_request(raw::JSONObject) -> Request
 
 Parse a JSON-RPC request object into a typed Request struct.
 
 # Arguments
-- `raw::JSON3.Object`: The parsed JSON object representing a request
+- `raw::JSONObject`: The parsed JSON object representing a request
 
 # Returns
 - `Request`: A JSONRPCRequest with properly typed parameters based on the method
 """
-function parse_request(raw::JSON3.Object)::Request
-    method = raw.method
+function parse_request(raw::JSONObject)::Request
+    method = raw["method"]
 
     # Extract from params._meta: the optional progress token (see RequestContext /
     # send_progress) and the modern-era (2026-07-28+) per-request protocol fields.
@@ -173,28 +173,29 @@ function parse_request(raw::JSON3.Object)::Request
     client_info = nothing
     log_level = nothing
     has_log_level = false
-    if haskey(raw, :params) && raw.params isa JSON3.Object && haskey(raw.params, :_meta)
-        meta = raw.params._meta
-        if meta isa JSON3.Object
+    params = get(raw, "params", nothing)
+    if params isa JSONObject && haskey(params, "_meta")
+        meta = params["_meta"]
+        if meta isa JSONObject
             raw_meta = meta
-            if haskey(meta, :progressToken)
-                progress_token = meta.progressToken
+            if haskey(meta, "progressToken")
+                progress_token = meta["progressToken"]
             end
-            if haskey(meta, Symbol(META_PROTOCOL_VERSION))
-                v = meta[Symbol(META_PROTOCOL_VERSION)]
+            if haskey(meta, META_PROTOCOL_VERSION)
+                v = meta[META_PROTOCOL_VERSION]
                 v isa AbstractString && (protocol_version = String(v))
             end
-            if haskey(meta, Symbol(META_CLIENT_CAPABILITIES))
-                caps = meta[Symbol(META_CLIENT_CAPABILITIES)]
-                caps isa JSON3.Object && (client_capabilities = caps)
+            if haskey(meta, META_CLIENT_CAPABILITIES)
+                caps = meta[META_CLIENT_CAPABILITIES]
+                caps isa JSONObject && (client_capabilities = caps)
             end
-            if haskey(meta, Symbol(META_CLIENT_INFO))
-                info = meta[Symbol(META_CLIENT_INFO)]
-                info isa JSON3.Object && (client_info = info)
+            if haskey(meta, META_CLIENT_INFO)
+                info = meta[META_CLIENT_INFO]
+                info isa JSONObject && (client_info = info)
             end
-            if haskey(meta, Symbol(META_LOG_LEVEL))
+            if haskey(meta, META_LOG_LEVEL)
                 has_log_level = true
-                lv = meta[Symbol(META_LOG_LEVEL)]
+                lv = meta[META_LOG_LEVEL]
                 lv isa AbstractString && (log_level = String(lv))
             end
         end
@@ -209,24 +210,21 @@ function parse_request(raw::JSON3.Object)::Request
     has_input_responses = false
     has_request_state = false
     params_digest = nothing
-    if protocol_version !== nothing && method in MRTR_METHODS &&
-       haskey(raw, :params) && raw.params isa JSON3.Object
-        has_input_responses = haskey(raw.params, :inputResponses)
-        ir = get(raw.params, :inputResponses, nothing)
-        if ir isa JSON3.Object
-            input_responses = Dict{String,Any}(String(k) => v for (k, v) in pairs(ir))
-        end
-        has_request_state = haskey(raw.params, :requestState)
-        rs = get(raw.params, :requestState, nothing)
+    if protocol_version !== nothing && method in MRTR_METHODS && params isa JSONObject
+        has_input_responses = haskey(params, "inputResponses")
+        ir = get(params, "inputResponses", nothing)
+        ir isa JSONObject && (input_responses = ir)
+        has_request_state = haskey(params, "requestState")
+        rs = get(params, "requestState", nothing)
         rs isa AbstractString && (request_state = String(rs))
         params_digest = canonical_json_digest(LittleDict{String,Any}(
-            String(k) => v for (k, v) in pairs(raw.params)
-            if !(k in (:_meta, :inputResponses, :requestState))))
+            k => v for (k, v) in params
+            if !(k in ("_meta", "inputResponses", "requestState"))))
     end
 
     params_type = get_params_type(method)
-    typed_params = if !isnothing(params_type) && haskey(raw, :params) && raw.params isa JSON3.Object
-        if isempty(raw.params)
+    typed_params = if !isnothing(params_type) && params isa JSONObject
+        if isempty(params)
             # Construct default instance instead of nothing. A type with required
             # fields (e.g. UpdateTaskParams) has no zero-arg constructor — fall to
             # nothing so era dispatch answers (-32601 on legacy, -32602 on modern)
@@ -245,19 +243,19 @@ function parse_request(raw::JSON3.Object)::Request
             # (defaulting cursors etc.), so swallowing failures there would turn
             # malformed params into silent success
             try
-                StructTypes.constructfrom(params_type, raw.params)
+                from_json(params_type, params)
             catch
                 nothing
             end
         else
-            StructTypes.constructfrom(params_type, raw.params)
+            from_json(params_type, params)
         end
     else
         nothing
     end
 
     JSONRPCRequest(
-        id = raw.id,
+        id = raw["id"],
         method = method,
         params = typed_params,
         meta = RequestMeta(
@@ -278,33 +276,25 @@ function parse_request(raw::JSON3.Object)::Request
 end
 
 """
-    parse_notification(raw::JSON3.Object) -> Notification
+    parse_notification(raw::JSONObject) -> Notification
 
 Parse a JSON-RPC notification object into a typed Notification struct.
 
 # Arguments
-- `raw::JSON3.Object`: The parsed JSON object representing a notification
+- `raw::JSONObject`: The parsed JSON object representing a notification
 
 # Returns
 - `Notification`: A JSONRPCNotification with properly typed parameters if possible
 """
-function parse_notification(raw::JSON3.Object)::Notification
-    method = raw.method
-    params = if haskey(raw, :params)
-        # Handle empty params object case
-        if isempty(raw.params)
-            Dict{String,Any}()
-        else
-            # Convert JSON3.Object to Dict more carefully to avoid MethodError
-            try
-                Dict{String,Any}(raw.params)
-            catch e
-                # If conversion fails, convert manually to preserve all fields
-                Dict{String,Any}(string(k) => v for (k, v) in pairs(raw.params))
-            end
-        end
+function parse_notification(raw::JSONObject)::Notification
+    method = raw["method"]
+    params = if haskey(raw, "params")
+        value = raw["params"]
+        # Positional params (a JSON array) take their positions as keys
+        value isa JSONObject ? value :
+            JSONObject(string(k) => v for (k, v) in pairs(value))
     else
-        Dict{String,Any}() 
+        JSONObject()
     end
     
     # Parse method-specific parameters
@@ -313,7 +303,7 @@ function parse_notification(raw::JSON3.Object)::Notification
         if params_type === nothing || isempty(params)
             params
         else
-            JSON3.read(JSON3.write(params), params_type)
+            from_json(params_type, params)
         end
     catch e
         # Notifications can't return errors, so just use raw params
@@ -327,25 +317,25 @@ function parse_notification(raw::JSON3.Object)::Notification
 end
 
 """
-    parse_success_response(raw::JSON3.Object) -> Response
+    parse_success_response(raw::JSONObject) -> Response
 
 Parse a successful JSON-RPC response object into a typed Response struct.
 
 # Arguments
-- `raw::JSON3.Object`: The parsed JSON object representing a successful response
+- `raw::JSONObject`: The parsed JSON object representing a successful response
 
 # Returns
 - `Response`: A JSONRPCResponse with properly typed result if possible, or JSONRPCError if parsing fails
 """
-function parse_success_response(raw::JSON3.Object)::Response
-    result_type = get_result_type(raw.id)
+function parse_success_response(raw::JSONObject)::Response
+    result_type = get_result_type(raw["id"])
     
     typed_result = if result_type !== nothing
         try
-            JSON3.read(JSON3.write(raw.result), result_type)
+            from_json(result_type, raw["result"])
         catch e
             return JSONRPCError(
-                id = raw.id,
+                id = raw["id"],
                 error = ErrorInfo(
                     code = ErrorCodes.INTERNAL_ERROR,
                     message = "Failed to parse result: $(e)"
@@ -353,30 +343,30 @@ function parse_success_response(raw::JSON3.Object)::Response
             )
         end
     else
-        raw.result
+        raw["result"]
     end
     
     JSONRPCResponse(
-        id = raw.id,
+        id = raw["id"],
         result = typed_result
     )
 end
 
 """
-    parse_error_response(raw::JSON3.Object) -> Response
+    parse_error_response(raw::JSONObject) -> Response
 
 Parse a JSON-RPC error response object into a typed Response struct.
 
 # Arguments
-- `raw::JSON3.Object`: The parsed JSON object representing an error response
+- `raw::JSONObject`: The parsed JSON object representing an error response
 
 # Returns
 - `Response`: A JSONRPCError with properly typed error information
 """
-function parse_error_response(raw::JSON3.Object)::Response
+function parse_error_response(raw::JSONObject)::Response
     JSONRPCError(
-        id = raw.id,
-        error = JSON3.read(JSON3.write(raw.error), ErrorInfo)
+        id = raw["id"],
+        error = from_json(ErrorInfo, raw["error"])
     )
 end
 
@@ -416,17 +406,17 @@ function serialize_message(msg::MCPMessage)::String
             end
         end
         
-        return JSON3.write(dict)
+        return write_json(dict)
         
     elseif msg isa JSONRPCResponse
-        return JSON3.write(LittleDict{String,Any}(
+        return write_json(LittleDict{String,Any}(
             "jsonrpc" => "2.0",
             "id" => msg.id,
             "result" => msg.result
         ))
         
     elseif msg isa JSONRPCError
-        return JSON3.write(LittleDict{String,Any}(
+        return write_json(LittleDict{String,Any}(
             "jsonrpc" => "2.0",
             "id" => msg.id,
             "error" => msg.error
@@ -442,7 +432,7 @@ function serialize_message(msg::MCPMessage)::String
             dict["params"] = msg.params
         end
         
-        return JSON3.write(dict)
+        return write_json(dict)
     else
         throw(ArgumentError("Unknown message type: $(typeof(msg))"))
     end

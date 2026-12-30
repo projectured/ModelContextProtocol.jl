@@ -286,7 +286,7 @@ bind an issued `requestState` to the exact original params it may resume.
 # Returns
 - `String`: The hex digest
 """
-canonical_json_digest(x)::String = bytes2hex(sha256(JSON3.write(canonicalize_json(x))))
+canonical_json_digest(x)::String = bytes2hex(sha256(write_json(canonicalize_json(x))))
 
 """
     principal_identity(user::AuthenticatedUser) -> String
@@ -299,7 +299,7 @@ delimiter concatenation) makes the pair unambiguous — `("a", "b\\x1fc")` and
 so it never participates.
 """
 principal_identity(user::AuthenticatedUser)::String =
-    JSON3.write([user.provider, user.subject])
+    write_json([user.provider, user.subject])
 
 """
     mrtr_principal(user::Union{AuthenticatedUser,Nothing}) -> String
@@ -359,7 +359,7 @@ function issue_request_state(server::Server, method::String, params_digest,
     # must fail as "unsupported version", not as a confusing principal
     # mismatch, and mixed-version replica fleets sharing a key must drain
     # in-flight exchanges (<= the state TTL) across such an upgrade.
-    payload = JSON3.write(LittleDict{String,Any}(
+    payload = write_json(LittleDict{String,Any}(
         "v" => 2,
         "iat" => round(Int, time()),
         "ttl" => MRTR_STATE_TTL_SECS,
@@ -403,20 +403,20 @@ function verify_request_state(server::Server, token::AbstractString, method::Str
     _ct_eq(mac, hmac_sha256(server.mrtr_state_key, payload_json)) ||
         return (false, "signature mismatch")
     payload = try
-        JSON3.read(payload_json)
+        read_json(payload_json)
     catch
         return (false, "malformed token")
     end
-    get(payload, :v, nothing) == 2 || return (false, "unsupported version")
-    iat = get(payload, :iat, nothing)
-    ttl = get(payload, :ttl, nothing)
+    get(payload, "v", nothing) == 2 || return (false, "unsupported version")
+    iat = get(payload, "iat", nothing)
+    ttl = get(payload, "ttl", nothing)
     (iat isa Integer && ttl isa Integer && time() <= iat + ttl) ||
         return (false, "expired")
-    String(get(payload, :sub, "")) == principal || return (false, "principal mismatch")
-    String(get(payload, :mth, "")) == method || return (false, "method mismatch")
-    String(get(payload, :dig, "")) == something(params_digest, "") ||
+    String(get(payload, "sub", "")) == principal || return (false, "principal mismatch")
+    String(get(payload, "mth", "")) == method || return (false, "method mismatch")
+    String(get(payload, "dig", "")) == something(params_digest, "") ||
         return (false, "params do not match the original request")
-    (true, get(payload, :st, nothing))
+    (true, get(payload, "st", nothing))
 end
 
 """

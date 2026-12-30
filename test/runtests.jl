@@ -1,6 +1,6 @@
 using Test
 using ModelContextProtocol
-using JSON3, URIs, DataStructures, Logging, Base64, HTTP, Dates
+using JSON, URIs, DataStructures, Logging, Base64, HTTP, Dates
 using OrderedCollections: LittleDict
 import MbedTLS  # test-only: RS256 fixture signing (sign_rs256_fixture in test/auth/test_auth.jl)
 
@@ -11,7 +11,7 @@ using ModelContextProtocol: handle_initialize, handle_read_resource, handle_list
 using ModelContextProtocol: RequestContext, CallToolResult, content2dict  # For handler tests
 using ModelContextProtocol: InitializeParams, InitializeResult, ClientCapabilities, Implementation  # For integration tests
 using ModelContextProtocol: JSONRPCRequest, JSONRPCResponse, JSONRPCError, ReadResourceParams, ReadResourceResult, GetPromptParams, GetPromptResult  # For integration tests
-using ModelContextProtocol: HandlerResult, CallToolParams, ListResourcesParams, ListToolsParams, ListPromptsParams  # For integration tests
+using ModelContextProtocol: HandlerResult, CallToolParams, ListResourcesParams, ListToolsParams, ListPromptsParams, ListPromptsResult  # For integration tests
 using ModelContextProtocol: user, assistant  # For role constants
 using ModelContextProtocol: PromptCapability  # For server tests
 using ModelContextProtocol: MCPLogger  # For logging tests
@@ -48,6 +48,7 @@ const RUN_E2E = get(ENV, "MCP_TEST_E2E", ON_CI ? "false" : "true") == "true"
     include("protocol/test_tasks_extension.jl")
     include("protocol/test_completion.jl")
     include("protocol/test_param_headers.jl")
+    include("utils/json.jl")
     include("utils/serialization.jl")
     include("utils/logging.jl")
     include("transports/test_stdio.jl")

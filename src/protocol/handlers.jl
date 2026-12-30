@@ -45,7 +45,7 @@ Return the `_meta` object that the client sent in the params of this request.
 
 A client can put keys of its own there. Claude Code, for example, sends the id
 of the tool call of its model as `claudecode/toolUseId`, so a tool handler can
-tie its work to that call. The object is the raw parsed JSON object, so read a
+tie its work to that call. The object is a `Dict{String,Any}`, so read a
 key with `get(meta, "claudecode/toolUseId", nothing)`. Its values come from the
 client, so check their types before use.
 
@@ -228,7 +228,7 @@ function normalize_read_contents(data, fallback_uri::String, fallback_mime::Stri
     else
         [LittleDict{String,Any}(
             "uri" => fallback_uri,
-            "text" => data isa AbstractString ? String(data) : JSON3.write(data),
+            "text" => data isa AbstractString ? String(data) : write_json(data),
             "mimeType" => fallback_mime
         )]
     end
@@ -297,7 +297,7 @@ documented behavior holds for the default `return_type = Vector{Content}` too.
 function convert_to_content_type(result::Any)
     # Dict -> JSON string wrapped in TextContent
     if result isa AbstractDict
-        return TextContent(type = "text", text = JSON3.write(result))
+        return TextContent(type = "text", text = write_json(result))
     end
 
     # String -> TextContent
@@ -1062,7 +1062,7 @@ const _SUBSCHEMA_KEYWORDS_D7 = ("items", "additionalItems", "contains",
     "allOf", "anyOf", "oneOf")
 const _NAME_MAP_KEYWORDS_D7 = ("patternProperties", "definitions", "dependencies")
 
-# Context-aware walk of a NORMALIZED (JSON round-tripped, hence Symbol-keyed,
+# Context-aware walk of a NORMALIZED (JSON round-tripped, hence string-keyed,
 # tree-shaped) schema, collecting the mirror table as it validates. `path` is
 # the property path when this node was reached through a pure `properties`
 # chain (the spec's reachability definition), else `nothing`. A node's own
@@ -1084,8 +1084,8 @@ function _walk_schema_annotations(tool_name::String, node,
         return nothing
     end
     node isa AbstractDict || return nothing
-    if haskey(node, Symbol("x-mcp-header"))
-        h = node[Symbol("x-mcp-header")]
+    if haskey(node, "x-mcp-header")
+        h = node["x-mcp-header"]
         (reachable && path !== nothing) || throw(ArgumentError(
             "tool '$(tool_name)': an x-mcp-header annotation is not statically " *
             "reachable — only properties reached through a pure `properties` " *
@@ -1093,7 +1093,7 @@ function _walk_schema_annotations(tool_name::String, node,
             "conditionals, or definitions)"))
         pname = join(path, ".")
         _check_header_suffix(tool_name, "property '$(pname)'", h, seen)
-        t = get(node, :type, nothing)
+        t = get(node, "type", nothing)
         t in _HEADER_ANNOTATABLE_TYPES || throw(ArgumentError(
             "tool '$(tool_name)': x-mcp-header on property '$(pname)' requires " *
             "declared type $(join(_HEADER_ANNOTATABLE_TYPES, ", ")); got $(repr(t))"))
@@ -1152,14 +1152,14 @@ function validate_tool_headers(tool::MCPTool)::Vector{Tuple{Vector{String},Strin
         # subschema into a proper tree, so the context-aware walk sees exactly
         # what tools/list will emit.
         normalized = try
-            JSON3.read(JSON3.write(tool.input_schema))
+            read_json(write_json(tool.input_schema))
         catch
             throw(ArgumentError(
                 "tool '$(tool.name)': input_schema is not JSON-serializable"))
         end
         # Keyword classification follows the schema's DECLARED dialect
         # (2020-12 is MCP's default when \$schema is absent)
-        dialect = get(normalized, Symbol("\$schema"), nothing)
+        dialect = get(normalized, "\$schema", nothing)
         is_d7 = dialect isa AbstractString && occursin("draft-07", dialect)
         subkw = is_d7 ? _SUBSCHEMA_KEYWORDS_D7 : _SUBSCHEMA_KEYWORDS_2020
         mapkw = is_d7 ? _NAME_MAP_KEYWORDS_D7 : _NAME_MAP_KEYWORDS_2020
@@ -1281,7 +1281,7 @@ function param_header_violation(annotated::Vector{Tuple{Vector{String},String}},
             return "Mcp-Param-$(sfx) header carries a malformed Base64 sentinel value"
         # SEP-2243 limits mirrored integers to the JavaScript-safe range — a
         # value JS clients cannot even represent has no faithful mirror. The
-        # check covers integral FLOATS too: JSON3 parses integer tokens beyond
+        # check covers integral FLOATS too: read_json parses integer tokens beyond
         # Int64 as Float64, which would otherwise slide into the approximate
         # float comparison (where 9223372036854775808 and ...809 collapse)
         is_integral = (value isa Integer && !(value isa Bool)) ||
@@ -1295,7 +1295,7 @@ function param_header_violation(annotated::Vector{Tuple{Vector{String},String}},
             decoded == string(value)
         elseif value isa Integer
             # EXACT integer comparison through the full JSON number grammar:
-            # JSON3 normalizes integral tokens like 42.0 and 1e3 to Int64, so
+            # read_json normalizes integral tokens like 42.0 and 1e3 to Int64, so
             # the mirror may legitimately arrive in decimal or exponent form —
             # but the comparison must stay exact (a Float64 round-trip would
             # collapse distinct values, and tryparse(Float64, "0x10") accepts

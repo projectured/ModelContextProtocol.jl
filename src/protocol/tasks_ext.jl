@@ -290,7 +290,7 @@ task_await_input(ctx::RequestContext, request::InputRequest) =
 # no such loophole. The scalar branches are equally closed: EXACT concrete
 # numeric types only (an accepted abstract Real could serialize differently on
 # every poll — a Ptr-backed isbits subtype demonstrates it), floats must be
-# finite (JSON3 rejects NaN/Inf, which would otherwise register a request no
+# finite (write_json rejects NaN/Inf, which would otherwise register a request no
 # tasks/get can ever serialize), and non-String strings are snapshotted through
 # OUR buffer (a custom subtype's String()/string() can return a byte-aliased
 # String). Numeric fidelity is exact (a JSON round-trip would reparse an

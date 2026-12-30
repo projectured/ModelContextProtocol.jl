@@ -46,7 +46,10 @@ Or access the complete API documentation programmatically:
 """
 module ModelContextProtocol
 
-using JSON3, URIs, DataStructures, OrderedCollections, Logging, Dates, StructTypes, MacroTools, Base64
+using JSON, URIs, DataStructures, OrderedCollections, Logging, Dates, MacroTools, Base64
+
+# 0. How JSON is read and written (the only file that calls the JSON package to do so)
+include("utils/json.jl")
 
 # 1. All Types (consolidated in dependency order)
 include("types.jl")

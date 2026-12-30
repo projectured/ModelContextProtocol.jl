@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: JSON.jl (1.8 or later) replaces JSON3.jl and StructTypes.jl.** The
+  messages on the wire keep their bytes. What changes for the code of a server:
+  - Every JSON object that the package hands to your code is a `Dict{String,Any}`,
+    at every depth: an object nested in the arguments of a tool, `request_meta(ctx)`,
+    `input_responses(ctx)`, `input_state(ctx)`, and the client capabilities. Such an
+    object was a `JSON3.Object`, with symbols as keys and with field access. Write
+    `args["place"]["line"]` in place of `args["place"].line`.
+  - A handler can return any value that JSON.jl writes, except a function, which is an
+    error as before. A type of your own is written
+    by its fields; define `JSON.lower` for another form. Declarations for StructTypes
+    have no effect. A matrix becomes an array of its columns, and a `Regex` its
+    pattern.
+  - In an array such as `[1.5, 2]` the `2` stays an `Int64`; JSON3 made it `2.0`.
+- A request with a value of the wrong type names the key in its error, such as
+  `'cursor' must be a string or null`. The error codes are the same.
+- The parser refuses what JSON does not allow: text after the message, and numbers
+  such as `01`, `+1`, and `1.`. A byte order mark at the start is accepted, and so is
+  an escape of one half of a surrogate pair, such as `"\ud83d"`, which JSON.jl 1.8
+  reads with one wrong character after it.
+- `roots` in the client capabilities takes only `true` and `false`; `1` and `0`
+  were accepted.
+
+### Fixed
+
+- A JSON-RPC *response* from a client over stdio is accepted. The server answered
+  every response that carried a result with an error of its own.
+
 ## [0.7.1] - 2026-10-08
 
 The first version of the fork of Projectured, registered in ProjecturedRegistry

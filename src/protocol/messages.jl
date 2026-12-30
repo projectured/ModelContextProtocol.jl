@@ -17,10 +17,10 @@ A non-`nothing` `protocol_version` marks the request as modern-era (stateless, n
   (required on every modern-era request; absent on legacy requests). Only string
   values are honored — a non-string value is treated as absent.
 - `client_capabilities::Any`: `io.modelcontextprotocol/clientCapabilities`
-  (required on every modern-era request), kept as the raw parsed JSON object —
-  no re-encoding copy is made
+  (required on every modern-era request), kept as the parsed JSON object
+  (a `Dict{String,Any}`) — no re-encoding copy is made
 - `client_info::Any`: `io.modelcontextprotocol/clientInfo` (optional), kept as the
-  raw parsed JSON object
+  parsed JSON object
 - `log_level::Union{String,Nothing}`: `io.modelcontextprotocol/logLevel` (optional) —
   the client's per-request opt-in to `notifications/message` delivery. Only string
   values are stored; validation against the recognized levels happens in
@@ -28,8 +28,8 @@ A non-`nothing` `protocol_version` marks the request as modern-era (stateless, n
 - `has_log_level::Bool`: Whether the `logLevel` key was present at all. Presence is
   tracked separately from the typed value so a present-but-invalid level is
   REJECTED (-32602 per the spec), never silently treated as absent
-- `raw::Any`: The whole `_meta` object, kept as the raw parsed JSON object, with
-  the keys that a client adds of its own, such as `claudecode/toolUseId`;
+- `raw::Any`: The whole `_meta` object, kept as the parsed JSON object (a
+  `Dict{String,Any}`), with the keys that a client adds of its own, such as `claudecode/toolUseId`;
   `nothing` when the params carry no object `_meta`
 """
 Base.@kwdef struct RequestMeta
@@ -49,7 +49,7 @@ Base.@kwdef struct RequestMeta
     has_input_responses::Bool = false
     has_request_state::Bool = false
     params_digest::Union{Nothing,String} = nothing  # canonical digest of the params sans _meta/retry fields
-    raw::Any = nothing  # the whole params._meta object, kept as the raw parsed JSON object; nothing when absent or not an object
+    raw::Any = nothing  # the whole params._meta object, kept as the parsed JSON object; nothing when absent or not an object
 end
 
 """
